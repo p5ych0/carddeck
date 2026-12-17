@@ -19,14 +19,21 @@
         "psr-4": {"P5ych0\\CardDeck\\": "src/"}
     },
     "autoload-dev": {
-        "psr-4": {"P5ych0\\CardDeck\\Tests\\": "tests/"}
+        "psr-4": {
+            "P5ych0\\CardDeck\\Tests\\": "tests/",
+            "P5ych0\\CardDeck\\Examples\\Trainer\\": "examples/trainer/src/"
+        }
     },
     "scripts": {
-        "lint": "find src tests scripts examples -type f -name '*.php' -print0 | xargs -0 -n 1 php -l",
+        "lint": "find src tests scripts examples -type d -name vendor -prune -o -type f -name '*.php' -print0 | xargs -0 -n 1 php -l",
         "rules": "@php scripts/rules.php",
         "rules:self-test": "@php scripts/check-rules.php",
         "test": "phpunit --configuration phpunit.xml",
-        "check": ["@lint", "@rules", "@rules:self-test", "@test", "@php examples/deal.php"]
+        "test:coverage": "@php -d pcov.enabled=1 -d pcov.directory=. vendor/bin/phpunit --configuration phpunit.xml --coverage-text=/tmp/carddeck-coverage/summary.txt --coverage-clover=/tmp/carddeck-coverage/clover.xml --coverage-html=/tmp/carddeck-coverage/html --log-junit=/tmp/carddeck-coverage/junit.xml",
+        "check:quality": ["@lint", "@rules", "@rules:self-test"],
+        "examples": "bash scripts/check-examples.sh",
+        "check": ["@check:quality", "@test", "@examples"],
+        "check:coverage": ["@check:quality", "@test:coverage", "@examples"]
     },
     "config": {
         "sort-packages": true

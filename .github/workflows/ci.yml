@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Validate Compose and public image availability
         shell: bash
         run: |
@@ -22,5 +24,13 @@ jobs:
           image=$(docker compose config --images)
           docker manifest inspect "$image" >/dev/null
           docker compose pull php
-      - name: Check PHP, platform, rules, tests and example
-        run: bash scripts/check.sh
+      - name: Check PHP, platform, rules, tests, coverage and examples
+        run: bash scripts/coverage.sh
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: carddeck-coverage
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,26 @@
+{
+    "name": "p5ych0/carddeck-trainer-example",
+    "description": "A local replayable-deal example consuming CardDeck",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.5",
+        "p5ych0/carddeck": "dev-main"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../..",
+            "options": {"symlink": true}
+        }
+    ],
+    "autoload": {
+        "psr-4": {"P5ych0\\CardDeck\\Examples\\Trainer\\": "src/"}
+    },
+    "scripts": {
+        "demo": "@php run.php"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

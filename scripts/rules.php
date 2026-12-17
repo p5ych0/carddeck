@@ -22,8 +22,10 @@ use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Property;
 use PhpParser\Node\Stmt\Use_;
 use PhpParser\ParserFactory;
+use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use SplFileInfo;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -137,7 +139,10 @@ $errors = 0;
 $count = 0;
 $sources = $classes = [];
 foreach (['src', 'tests', 'examples', 'scripts'] as $directory) {
-    $files = new RecursiveDirectoryIterator(dirname(__DIR__) . '/' . $directory);
+    $files = new RecursiveCallbackFilterIterator(
+        new RecursiveDirectoryIterator(dirname(__DIR__) . '/' . $directory),
+        static fn (SplFileInfo $file): bool => $file->getFilename() !== 'vendor',
+    );
     foreach (new RecursiveIteratorIterator($files) as $file) {
         if (!$file->isFile() || $file->getExtension() !== 'php') {
             continue;

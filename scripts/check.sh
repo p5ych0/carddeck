@@ -18,7 +18,8 @@ fi
 # Composer writes vendor and its lock in the short-lived container only.
 work=$(mktemp -d)
 cd "$work"
-cp -R /source/{composer.json,phpunit.xml,LICENSE,src,tests,scripts,examples} .
+tar -C /source --exclude=vendor --exclude=.phpunit.cache --exclude=examples/trainer/composer.lock \
+    -cf - composer.json phpunit.xml LICENSE src tests scripts examples | tar -xf -
 if [[ -f /source/composer.lock ]]; then
     cp /source/composer.lock .
 fi
@@ -28,4 +29,9 @@ composer --version
 composer validate --strict
 composer install --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
-composer check
+if [[ ${2:-} == --coverage ]]; then
+    php --ri pcov
+    composer check:coverage
+else
+    composer check
+fi
