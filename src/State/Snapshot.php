@@ -10,11 +10,17 @@ use InvalidArgumentException;
 final class Snapshot
 {
     public const int VERSION = 1;
+    public const int DECK_VERSION = 2;
 
     public static function requireFields(array $data, string ...$fields): void
     {
+        self::requireVersionedFields($data, self::VERSION, ...$fields);
+    }
+
+    public static function requireVersionedFields(array $data, int $version, string ...$fields): void
+    {
         if (
-            ($data['version'] ?? null) !== self::VERSION
+            ($data['version'] ?? null) !== $version
             || count($data) !== count($fields) + 1
             || array_diff($fields, array_keys($data)) !== []
         ) {

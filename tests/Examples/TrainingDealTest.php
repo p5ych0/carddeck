@@ -90,13 +90,39 @@ final class TrainingDealTest extends TestCase
         $first->finish();
         $fresh = self::start(2);
 
-        self::assertSame($initial, $fresh->checkpoint());
+        self::assertSame([], array_intersect(
+            $initial['deal']['deck']['physical_ids'],
+            $fresh->checkpoint()['deal']['deck']['physical_ids'],
+        ));
+        self::assertSame(self::withoutPhysicalIds($initial), self::withoutPhysicalIds($fresh->checkpoint()));
         self::assertSame([], $fresh->view()['hand']);
         self::assertSame([0, 0, 0], $fresh->view()['hand_counts']);
         self::assertSame(30, $fresh->view()['stock_count']);
         self::assertFalse($fresh->isComplete());
         $fresh->finish();
-        self::assertSame($first->checkpoint(), $fresh->checkpoint());
+        self::assertSame(self::withoutPhysicalIds($first->checkpoint()), self::withoutPhysicalIds($fresh->checkpoint()));
+    }
+
+    public function testCheckpointWithVersionOneDeckRemainsReadable(): void
+    {
+        $exercise = self::start(1);
+        $exercise->dealNextRound();
+        $checkpoint = $exercise->checkpoint();
+        unset($checkpoint['deal']['deck']['physical_ids'], $checkpoint['deal']['deck']['next_id']);
+        $checkpoint['deal']['deck']['version'] = 1;
+        $restored = TrainingDeal::restore($checkpoint);
+        self::assertSame($exercise->view(), $restored->view());
+        self::assertSame(2, $restored->checkpoint()['deal']['deck']['version']);
+        $exercise->finish();
+        $restored->finish();
+        self::assertSame($exercise->view(), $restored->view());
+    }
+
+    private static function withoutPhysicalIds(array $checkpoint): array
+    {
+        unset($checkpoint['deal']['deck']['physical_ids']);
+
+        return $checkpoint;
     }
 
     public function testPublicCloneCannotShareMutableDealState(): void

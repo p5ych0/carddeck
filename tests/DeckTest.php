@@ -25,7 +25,10 @@ final class DeckTest extends TestCase
         self::assertSame('CK', $single->draw()->card->code);
         self::assertSame('CQ', $single->draw()->card->code);
         self::assertSame([51, 50], array_column($batch->drawMany(2), 'id'));
-        self::assertSame($single->snapshot(), $batch->snapshot());
+        self::assertSame(
+            array_diff_key($single->snapshot(), ['physical_ids' => true]),
+            array_diff_key($batch->snapshot(), ['physical_ids' => true]),
+        );
         self::assertSame([], $batch->drawMany(0));
     }
 

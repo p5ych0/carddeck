@@ -96,7 +96,7 @@ final class DeckSnapshotTest extends TestCase
             'in_play' => [3],
         ];
 
-        yield 'unsupported version' => [['version' => 2] + $state];
+        yield 'unsupported version' => [['version' => 999] + $state];
         yield 'numeric string version' => [['version' => '1'] + $state];
         yield 'unknown key' => [['other' => []] + $state];
         yield 'missing field' => [array_diff_key($state, ['in_play' => true])];

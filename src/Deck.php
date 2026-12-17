@@ -11,6 +11,7 @@ use InvalidArgumentException;
 use LogicException;
 use P5ych0\CardDeck\Cards\Card;
 use P5ych0\CardDeck\Cards\CardInstance;
+use P5ych0\CardDeck\Internal\CardRegistry;
 use P5ych0\CardDeck\Shufflers\ShuffleStrategy;
 use P5ych0\CardDeck\Shufflers\UniformShuffle;
 use P5ych0\CardDeck\State\Snapshot;
@@ -18,18 +19,18 @@ use UnderflowException;
 
 final class Deck implements Countable
 {
-    /** @var list<CardInstance> */
-    private array $cards = [];
+    private CardRegistry $cards;
 
     /** @var array<int, CardInstance> */
     private array $inPlay = [];
 
     private Seq $stock;
     private Seq $discarded;
-    private bool $shuffling = false;
+    private bool $mutating = false;
 
     private function __construct()
     {
+        $this->cards = new CardRegistry();
         $this->stock = new Seq();
         $this->discarded = new Seq();
     }
@@ -42,14 +43,7 @@ final class Deck implements Countable
     public static function from(iterable $cards): self
     {
         $deck = new self();
-        foreach ($cards as $card) {
-            if (!$card instanceof Card) {
-                throw new InvalidArgumentException('Expected a Card value.');
-            }
-            $id = count($deck->cards);
-            $deck->cards[] = new CardInstance($id, $card);
-            $deck->stock->push($id);
-        }
+        $deck->add($cards);
 
         return $deck;
     }
@@ -72,10 +66,16 @@ final class Deck implements Countable
     /** @return list<CardInstance> */
     public function discarded(): array
     {
-        return array_map(fn (int $id): CardInstance => $this->cards[$id], $this->discarded->toArray());
+        return array_map($this->cards->get(...), $this->discarded->toArray());
     }
 
-    /** @return array<int, CardInstance> Keyed by physical ID. */
+    /** @return list<CardInstance> In bottom-to-top order. */
+    public function stock(): array
+    {
+        return array_map($this->cards->get(...), $this->stock->toArray());
+    }
+
+    /** @return array<int, CardInstance> Keyed by deck-local ID. */
     public function inPlay(): array
     {
         return $this->inPlay;
@@ -84,7 +84,7 @@ final class Deck implements Countable
     public function shuffle(ShuffleStrategy $strategy = new UniformShuffle()): void
     {
         $this->requireIdle();
-        $this->shuffling = true;
+        $this->mutating = true;
         try {
             $stock = $this->stock->toArray();
             $result = $strategy->shuffle($stock);
@@ -93,8 +93,55 @@ final class Deck implements Countable
             }
             $this->stock = new Seq($result);
         } finally {
-            $this->shuffling = false;
+            $this->mutating = false;
         }
+    }
+
+    /** @param iterable<Card> $cards
+     * @return list<CardInstance> New cards appended to the stock; the last is on top.
+     */
+    public function add(iterable $cards): array
+    {
+        $this->requireIdle();
+        $this->mutating = true;
+        try {
+            $added = $this->cards->add($cards);
+            if ($added !== []) {
+                $this->stock->push(...array_column($added, 'id'));
+            }
+
+            return $added;
+        } finally {
+            $this->mutating = false;
+        }
+    }
+
+    /** @return list<CardInstance> Target handles in argument order, with preserved physicalId values. */
+    public function transferTo(self $target, CardInstance ...$cards): array
+    {
+        $this->requireIdle();
+        $target->requireIdle();
+        if ($target === $this) {
+            throw new DomainException('Cannot transfer cards into the same deck.');
+        }
+        $this->cards->requireOwned($cards);
+        if ($cards === []) {
+            return [];
+        }
+        $moving = array_fill_keys(array_column($cards, 'id'), true);
+        $keep = static fn (int $id): bool => !isset($moving[$id]);
+        $stock = new Seq(array_values(array_filter($this->stock->toArray(), $keep)));
+        $discarded = new Seq(array_values(array_filter($this->discarded->toArray(), $keep)));
+        $received = $target->cards->import($cards);
+        $target->stock->push(...array_column($received, 'id'));
+        $this->cards->remove($cards);
+        $this->stock = $stock;
+        $this->discarded = $discarded;
+        foreach ($cards as $card) {
+            unset($this->inPlay[$card->id]);
+        }
+
+        return $received;
     }
 
     public function cutAt(int $count): void
@@ -169,11 +216,8 @@ final class Deck implements Countable
     public function restoreInitial(): void
     {
         $this->requireIdle();
-        foreach ($this->cards as $id => $card) {
-            $this->cards[$id] = new CardInstance($id, $card->card);
-        }
-
-        $this->stock = new Seq(array_keys($this->cards));
+        $this->cards->refreshHandles();
+        $this->stock = new Seq($this->cards->ids());
         $this->discarded = new Seq();
         $this->inPlay = [];
     }
@@ -182,8 +226,8 @@ final class Deck implements Countable
     public function snapshot(): array
     {
         return [
-            'version' => Snapshot::VERSION,
-            'cards' => array_map(static fn (CardInstance $item): array => $item->card->toArray(), $this->cards),
+            'version' => Snapshot::DECK_VERSION,
+            ...$this->cards->snapshot(),
             'stock' => $this->stock->toArray(),
             'discarded' => $this->discarded->toArray(),
             'in_play' => array_keys($this->inPlay),
@@ -192,18 +236,15 @@ final class Deck implements Countable
 
     public static function restore(array $state): self
     {
-        Snapshot::requireFields($state, 'cards', 'stock', 'discarded', 'in_play');
-        $definitions = Snapshot::requireList($state['cards']);
-        Snapshot::requirePartition(array_keys($definitions), $state['stock'], $state['discarded'], $state['in_play']);
-        $cards = [];
-        foreach ($definitions as $definition) {
-            if (!is_array($definition)) {
-                throw new InvalidArgumentException('Malformed card definition.');
-            }
-            $cards[] = Card::fromArray($definition);
+        $legacy = ($state['version'] ?? null) === Snapshot::VERSION;
+        $fields = ['cards', 'stock', 'discarded', 'in_play'];
+        if (!$legacy) {
+            array_push($fields, 'physical_ids', 'next_id');
         }
-
-        $deck = self::from($cards);
+        Snapshot::requireVersionedFields($state, $legacy ? Snapshot::VERSION : Snapshot::DECK_VERSION, ...$fields);
+        $deck = new self();
+        $deck->cards = CardRegistry::restore($state, $legacy);
+        Snapshot::requirePartition($deck->cards->ids(), $state['stock'], $state['discarded'], $state['in_play']);
         $deck->stock = new Seq($state['stock']);
         $deck->discarded = new Seq($state['discarded']);
         foreach ($state['in_play'] as $id) {
@@ -215,8 +256,8 @@ final class Deck implements Countable
 
     private function requireIdle(): void
     {
-        if ($this->shuffling) {
-            throw new LogicException('Cannot modify the deck during a shuffle.');
+        if ($this->mutating) {
+            throw new LogicException('Cannot modify the deck during another mutation.');
         }
     }
 
@@ -233,7 +274,7 @@ final class Deck implements Countable
 
     private function issue(int $id): CardInstance
     {
-        $card = $this->cards[$id];
+        $card = $this->cards->get($id);
         $this->inPlay[$id] = $card;
 
         return $card;
@@ -243,12 +284,11 @@ final class Deck implements Countable
     private function returnTo(Seq $target, array $cards): void
     {
         $this->requireIdle();
-        $seen = [];
+        $this->cards->requireOwned($cards);
         foreach ($cards as $card) {
-            if (($this->inPlay[$card->id] ?? null) !== $card || isset($seen[$card->id])) {
-                throw new DomainException('Card already returned, repeated, or from another deck.');
+            if (!isset($this->inPlay[$card->id])) {
+                throw new DomainException('Only issued cards can be returned.');
             }
-            $seen[$card->id] = true;
         }
 
         foreach ($cards as $card) {
