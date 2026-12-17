@@ -69,6 +69,48 @@ echo count($deck->discarded()), PHP_EOL; // 5 discarded cards
 
 For custom sets, pass an iterable of `Card` values to `Deck::from()`. Each position receives its own `CardInstance`, even when several positions contain the same card value. An instance's ID is unique within its deck, not globally.
 
+## Custom card sets and board games
+
+The standard factories are optional starting points, not a closed list of supported decks. Combine or filter their arrays, repeat a pack, or provide a completely custom array or generator. A custom set does not need standard suits, ranks or a particular size:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use P5ych0\CardDeck\Cards\Card;
+use P5ych0\CardDeck\Cards\StandardDeck;
+use P5ych0\CardDeck\Deck;
+
+require __DIR__ . '/vendor/autoload.php';
+
+$extended = Deck::from([...StandardDeck::cards32(), new Card('portal', 'Portal', '🌀')]);
+$custom = Deck::from([
+    new Card('ore', 'Ore', '⛏'),
+    new Card('ore', 'Ore', '⛏'),
+    new Card('rest', 'Rest'),
+]);
+
+echo count($extended), PHP_EOL; // 33
+echo count($custom), PHP_EOL;   // 3, including two independent Ore cards
+```
+
+Build the iterable before creating a deck or deal. Extending a set uses composition; it does not require subclassing `StandardDeck` or editing the package. A created deck tracks a fixed set of physical cards: `push()` returns issued cards and does not add new definitions to an active game.
+
+For board games, keep a card catalog in your application, keyed by a stable card code:
+
+| Data | Owner |
+| --- | --- |
+| Card code, display name and optional symbol | Immutable `Card` value |
+| Identity of one physical copy | `CardInstance::id`, scoped to its deck |
+| Number of copies, cost, attack, effect or other game properties | Application's card catalog |
+| Current hand, stock, talon and discard placement | `Deck` / `Deal` |
+| Turn order, resources, targets, per-copy state and victory conditions | Application's game state and rules |
+
+Use a distinct code for each definition with different rules, and repeat that definition to create copies. Codes may be arbitrary non-blank UTF-8 strings; names and non-null symbols must also be non-blank UTF-8. Custom metadata is not an extra field on `Card` and is not included automatically in a deck snapshot. Save your application state and a catalog version or its definitions alongside the deal checkpoint.
+
+See [examples/custom-deck.php](examples/custom-deck.php) for a runnable eight-card catalog with copy counts and effects. It creates two hands, applies an effect during each scripted turn, discards played cards and resumes the deal. It is an integration example; a playable board or terminal game should be a separate application. The normal test runners execute this example.
+
 ## Dealing and resuming
 
 This example reserves two cards, deals two rounds, then restores the checkpoint and finishes three hands of ten cards:
@@ -136,6 +178,41 @@ foreach ($deck->drawMany(5) as $instance) {
 
 Seeded generators are for repeatability, not secret game randomness. `Knuth`, `Riffle`, `Hindu` and `Overhand` are also available. The last three model manual shuffling and do not guarantee a uniform distribution. Custom strategies implement [ShuffleStrategy](src/Shufflers/ShuffleStrategy.php) and must preserve exactly the IDs supplied to them.
 
+### Custom strategies and a different shuffle for each deal
+
+Implement `ShuffleStrategy` in your application and pass it to the deal being created. Strategies receive a list of physical IDs and must return a list containing each of those IDs exactly once. This deterministic reversal demonstrates the contract; it is not a random shuffle:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use P5ych0\CardDeck\Cards\Card;
+use P5ych0\CardDeck\Game\Deal;
+use P5ych0\CardDeck\Shufflers\ShuffleStrategy;
+use P5ych0\CardDeck\Shufflers\UniformShuffle;
+
+require __DIR__ . '/vendor/autoload.php';
+
+$cards = [new Card('A', 'Alpha'), new Card('B', 'Beta'), new Card('C', 'Gamma'), new Card('D', 'Delta')];
+$reverse = new class implements ShuffleStrategy {
+    public function shuffle(array $cards): array
+    {
+        return array_reverse($cards);
+    }
+};
+
+$first = Deal::start($cards, 2, $reverse);
+$second = Deal::start($cards, 2, new UniformShuffle());
+$first->dealRound(1);
+$second->dealRound(1);
+
+echo $first->hand(0)[0]->card->code, PHP_EOL; // A
+echo $second->remaining(), PHP_EOL;          // 2
+```
+
+Each `Deal::start()` independently selects its strategy and applies it once before any cards are dealt. Omitting the strategy preserves the supplied order; a previous deal's strategy is never reused implicitly. Dealing another round does not reshuffle the stock. An existing `Deck` can use a different strategy on every `shuffle($strategy)` call; only the remaining stock is shuffled, not issued or discarded cards. If a strategy owns mutable state such as a seeded generator, create a new instance when you need an independent random sequence.
+
 ## Deck operations
 
 The end of the input list is the top of the deck.
@@ -166,20 +243,20 @@ These commands require Bash, Docker Compose, access to the Docker daemon and net
 
 The default image is `p5ych0/php-cli:8.5.11-zts-alpine-20260930`; `PHP_IMAGE` can select another compatible image. The coverage script builds a separate image with PCOV 1.0.12. On a compatible local PHP installation, `composer install` followed by `composer check` runs the same PHP checks.
 
-The suite covers card identities, deck invariants, invalid operations without partial updates, shuffle permutations, snapshot validation, deterministic continuation, separate-process persistence and concurrent updates. Checks also include PHP syntax, explicit types, imports, strict comparisons, a 300-line PHP file limit, rule-checker regression fixtures and independent Composer consumer examples.
+The suite covers custom card sets, independent per-deal strategies, card identities, deck invariants, invalid operations without partial updates, shuffle permutations, snapshot validation, deterministic continuation, separate-process persistence and concurrent updates. Checks also include PHP syntax, explicit types, imports, strict comparisons, a 300-line PHP file limit, rule-checker regression fixtures and independent Composer consumer examples.
 
-Verified baseline on 2026-12-17, with PHP 8.5.11, Ds 2.0.0 and PHPUnit 13.5.4, at [38e6489](https://github.com/p5ych0/carddeck/commit/38e6489c1b0e789be6b8e78d7d4ee147954fb8b4):
+Recorded verification on 2026-12-17, with PHP 8.5.11, Ds 2.0.0 and PHPUnit 13.5.4:
 
 | Metric | Result |
 | --- | --- |
-| PHPUnit tests | 224 passing |
-| Assertions | 3,125 |
-| Coding-rule violations | 0 across 43 PHP files |
+| PHPUnit tests | 228 passing |
+| Assertions | 3,153 |
+| Coding-rule violations | 0 across 45 PHP files |
 | Line coverage | 96.49% (440/456) |
 | Fully covered methods | 89.77% (79/88) |
 | Fully covered classes | 72.22% (13/18) |
 
-The coverage badge and table record this baseline; the test badge reflects the live CI status. Coverage includes `src/` and `examples/trainer/src/`. PCOV measures line coverage, not branch or path coverage.
+The coverage badge and table record this verification; the test badge reflects the live CI status. Coverage includes `src/` and `examples/trainer/src/`. PCOV measures line coverage, not branch or path coverage.
 
 [GitHub Actions](https://github.com/p5ych0/carddeck/actions/workflows/ci.yml) runs the same checks on pushes, pull requests and manual runs. Each run publishes a test and coverage summary and a `carddeck-coverage` artifact with HTML, Clover, JUnit and text reports. Locally, reports are written to `coverage/run-*/`; open the run's `html/index.html` for details. Artifacts are retained for 14 days.
 
