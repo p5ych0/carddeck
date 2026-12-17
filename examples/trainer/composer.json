@@ -5,6 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.5",
+        "ext-json": "*",
         "p5ych0/carddeck": "dev-main"
     },
     "repositories": [
@@ -18,7 +19,8 @@
         "psr-4": {"P5ych0\\CardDeck\\Examples\\Trainer\\": "src/"}
     },
     "scripts": {
-        "demo": "@php run.php"
+        "demo": "@php run.php",
+        "console": "@php console.php"
     },
     "config": {
         "sort-packages": true

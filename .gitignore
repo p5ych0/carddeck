@@ -5,3 +5,4 @@
 /.idea/
 /examples/trainer/vendor/
 /examples/trainer/composer.lock
+/examples/trainer/.state/
