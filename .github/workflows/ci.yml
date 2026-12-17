@@ -26,6 +26,32 @@ jobs:
           docker compose pull php
       - name: Check PHP, platform, rules, tests, coverage and examples
         run: bash scripts/coverage.sh
+      - name: Summarize tests and coverage
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              for report in sorted(Path("coverage").glob("run-*")):
+                  junit = report / "junit.xml"
+                  clover = report / "clover.xml"
+                  if not junit.is_file() or not clover.is_file():
+                      continue
+                  tests = ET.parse(junit).getroot().find("testsuite")
+                  metrics = ET.parse(clover).getroot().find("project/metrics")
+                  covered = int(metrics.attrib["coveredstatements"])
+                  total = int(metrics.attrib["statements"])
+                  percentage = 100 * covered / total if total else 0
+                  summary.write("## Tests and coverage\n\n| Metric | Result |\n| --- | --- |\n")
+                  for key in ("tests", "assertions", "failures", "errors", "skipped"):
+                      summary.write(f"| {key.title()} | {tests.attrib[key]} |\n")
+                  summary.write(f"| Line coverage | {percentage:.2f}% ({covered}/{total}) |\n\n")
+                  summary.write("Download the `carddeck-coverage` artifact for HTML, Clover, JUnit and text reports.\n")
+          PY
       - name: Upload coverage reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
