@@ -48,16 +48,7 @@ TEXT;
         }
 
         try {
-            $exercise = match ($command) {
-                'new' => $this->create($name, $seat),
-                'show' => $this->store->load($name),
-                'round' => $this->store->update($name, static function (TrainingDeal $deal): void {
-                    $deal->dealNextRound();
-                }),
-                'finish' => $this->store->update($name, static function (TrainingDeal $deal): void {
-                    $deal->finish();
-                }),
-            };
+            $exercise = $this->execute($command, $name, $seat);
             $writeOutput(json_encode($exercise->view(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) . "\n");
 
             return 0;
@@ -74,6 +65,20 @@ TEXT;
 
             return 1;
         }
+    }
+
+    private function execute(string $command, string $name, int $seat): TrainingDeal
+    {
+        return match ($command) {
+            'new' => $this->create($name, $seat),
+            'show' => $this->store->load($name),
+            'round' => $this->store->update($name, static function (TrainingDeal $deal): void {
+                $deal->dealNextRound();
+            }),
+            'finish' => $this->store->update($name, static function (TrainingDeal $deal): void {
+                $deal->finish();
+            }),
+        };
     }
 
     private function create(string $name, int $seat): TrainingDeal

@@ -43,8 +43,8 @@
 - Test card conservation across stock, hands, talon, discards and transfers.
   Restore order and ownership using the restored instances. Reject stale or
   foreign instances. Deck and deal snapshots do not save future random streams.
-- Check the 40-line function budget during review. The current rule checker
-  enforces file length but does not enforce this function limit.
+- Check the 40-line function budget during review. The rule checker also
+  enforces it in source files, tests, examples and scripts.
 
 ## Verification and publication
 

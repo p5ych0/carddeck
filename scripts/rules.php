@@ -30,6 +30,7 @@ use SplFileInfo;
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 const SOURCE_LIMIT = 300;
+const FUNCTION_LIMIT = 40;
 
 function walk(Node $node, ?Node $parent = null): Generator
 {
@@ -69,6 +70,47 @@ function declaredClasses(array $statements, string $namespace = ''): array
     return $classes;
 }
 
+function checkFunction(FunctionLike $node, callable $report): void
+{
+    $start = $node->getStartLine();
+    if ($node->getEndLine() - $start + 1 > FUNCTION_LIMIT) {
+        $report($start, 'Function or method exceeds ' . FUNCTION_LIMIT . ' lines');
+    }
+    $magic = $node instanceof ClassMethod
+        && in_array($node->name->toLowerString(), ['__construct', '__destruct'], true);
+    if (!$magic && !$node instanceof PropertyHook && $node->getReturnType() === null) {
+        $report($start, 'Missing return type');
+    }
+}
+
+function registerName(Name $node, ?Node $parent, string $namespace, array $classes, array &$used, array &$references): void
+{
+    $kind = match (true) {
+        $node->isQualified() => Use_::TYPE_NORMAL,
+        $parent instanceof FuncCall => Use_::TYPE_FUNCTION,
+        $parent instanceof ConstFetch => Use_::TYPE_CONSTANT,
+        default => Use_::TYPE_NORMAL,
+    };
+    $key = importKey($kind, $node->getFirst());
+    $used[$key] = true;
+    $localName = strtolower(ltrim($namespace . '\\' . $node->toString(), '\\'));
+    if (
+        $kind === Use_::TYPE_NORMAL
+        && !in_array(strtolower($node->toString()), ['self', 'static', 'parent'], true)
+        && !isset($classes[$localName])
+    ) {
+        $references[$key] = $node;
+    }
+}
+
+function registerImports(Use_|GroupUse $node, array &$imports): void
+{
+    foreach ($node->uses as $item) {
+        $kind = $item->type === Use_::TYPE_UNKNOWN ? $node->type : $item->type;
+        $imports[importKey($kind, $item->getAlias()->toString())] = $item;
+    }
+}
+
 function checkScope(array $statements, callable $report, array $classes, string $namespace = ''): void
 {
     $imports = $used = $references = [];
@@ -78,41 +120,17 @@ function checkScope(array $statements, callable $report, array $classes, string 
             if ($node instanceof Namespace_) {
                 checkScope($node->stmts ?? [], $report, $classes, $node->name?->toString() ?? '');
             } elseif ($node instanceof Use_ || $node instanceof GroupUse) {
-                foreach ($node->uses as $item) {
-                    $kind = $item->type === Use_::TYPE_UNKNOWN ? $node->type : $item->type;
-                    $imports[importKey($kind, $item->getAlias()->toString())] = $item;
-                }
+                registerImports($node, $imports);
             } elseif ($node instanceof Name) {
                 if ($node->isFullyQualified() || $node->isRelative()) {
                     $report($line, 'Import ' . $node->toCodeString() . ' instead of using it inline');
                     continue;
                 }
-                $kind = match (true) {
-                    $node->isQualified() => Use_::TYPE_NORMAL,
-                    $parent instanceof FuncCall => Use_::TYPE_FUNCTION,
-                    $parent instanceof ConstFetch => Use_::TYPE_CONSTANT,
-                    default => Use_::TYPE_NORMAL,
-                };
-                $key = importKey($kind, $node->getFirst());
-                $used[$key] = true;
-                $localName = strtolower(ltrim($namespace . '\\' . $node->toString(), '\\'));
-                if (
-                    $kind === Use_::TYPE_NORMAL
-                    && !in_array(strtolower($node->toString()), ['self', 'static', 'parent'], true)
-                    && !isset($classes[$localName])
-                ) {
-                    $references[$key] = $node;
-                }
+                registerName($node, $parent, $namespace, $classes, $used, $references);
             } elseif (($node instanceof Param || $node instanceof Property) && $node->type === null) {
                 $report($line, 'Missing parameter or property type');
-            } elseif ($node instanceof FunctionLike && !$node instanceof PropertyHook
-                && $node->getReturnType() === null
-            ) {
-                $magic = $node instanceof ClassMethod
-                    && in_array($node->name->toLowerString(), ['__construct', '__destruct'], true);
-                if (!$magic) {
-                    $report($line, 'Missing return type');
-                }
+            } elseif ($node instanceof FunctionLike) {
+                checkFunction($node, $report);
             } elseif ($node instanceof Equal || $node instanceof NotEqual) {
                 $report($line, 'Use strict comparison');
             }

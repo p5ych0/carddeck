@@ -30,6 +30,34 @@ function runRules(string $directory, int $expectedExit, string $expectedMessage)
     }
 }
 
+function checkFunctionLimits(string $directory, string $header): int
+{
+    // Each declaration has two opening lines and one closing line inside the callable.
+    $body = str_repeat("    // Function-size boundary.\n", 37);
+    $cases = [
+        'function' => ['scripts', "function perform(): void\n{\n", "}\n"],
+        'method' => ['tests', "class Example\n{\n    public function perform(): void\n    {\n", "    }\n}\n"],
+        'constructor' => ['src', "class Example\n{\n    public function __construct()\n    {\n", "    }\n}\n"],
+        'closure' => ['examples', "\$callback = static function (): void\n{\n", "};\n"],
+        'arrow function' => ['src', "\$callback = static fn (int \$n): int =>\n    // Continued expression.\n", "    \$n;\n"],
+    ];
+    foreach ($cases as $label => [$folder, $open, $close]) {
+        $path = $directory . '/' . $folder . '/Boundary.php';
+        $prefix = $header . "namespace Fixture;\n" . $open . $body;
+        try {
+            file_put_contents($path, $prefix . $close);
+            runRules($directory, 0, '0 violations.');
+            file_put_contents($path, $prefix . "    // One line too many.\n" . $close);
+            runRules($directory, 1, 'Function or method exceeds 40 lines');
+            printf("Accepted 40-line and rejected 41-line %s in %s.\n", $label, $folder);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    return count($cases);
+}
+
 $header = "<?php\n\ndeclare(strict_types=1);\n\n";
 $valid = $header . <<<'PHP'
 namespace Fixture;
@@ -86,6 +114,7 @@ copy(__DIR__ . '/rules.php', $directory . '/scripts/rules.php');
 symlink(dirname(__DIR__) . '/vendor', $directory . '/vendor');
 $fixture = $directory . '/src/Fixture.php';
 try {
+    $lengthMutations = checkFunctionLimits($directory, $header);
     file_put_contents($fixture, $padded);
     runRules($directory, 0, '0 violations.');
     foreach ($fixtures as $label => [$code, $message]) {
@@ -117,7 +146,7 @@ PHP);
     unlink($directory . '/src/Other.php');
     unlink($fixture);
     runRules($directory, 0, '0 violations.');
-    printf("Rules self-test passed: %d rejected mutations and clean controls.\n", count($fixtures) + 1);
+    printf("Rules self-test passed: %d rejected mutations and clean controls.\n", count($fixtures) + 1 + $lengthMutations);
 } finally {
     foreach (['src/Fixture.php', 'tests/Fixture.php', 'src/Other.php', 'scripts/rules.php', 'vendor'] as $path) {
         if (file_exists($directory . '/' . $path) || is_link($directory . '/' . $path)) {

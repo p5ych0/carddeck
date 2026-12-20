@@ -24,47 +24,14 @@ final class OperationSequenceTest extends TestCase
 
         for ($step = 0; $step < 180; ++$step) {
             $action = $step < 10 ? $step : $random->getInt(0, 9);
-            $available = $deck->remaining();
-            $issued = array_values($deck->inPlay());
-            switch ($action) {
-                case 0:
-                    $deck->drawMany($random->getInt(0, min(4, $available)));
-                    break;
-                case 1:
-                    if ($available > 0) {
-                        $deck->pullAt($random->getInt(0, $available - 1));
-                    }
-                    break;
-                case 2:
-                    if ($issued !== []) {
-                        $deck->push($issued[$random->getInt(0, count($issued) - 1)]);
-                    }
-                    break;
-                case 3:
-                    if ($issued !== []) {
-                        $deck->discard($issued[$random->getInt(0, count($issued) - 1)]);
-                    }
-                    break;
-                case 4:
-                    $deck->burn($random->getInt(0, min(3, $available)));
-                    break;
-                case 5:
-                    $deck->recycleDiscards();
-                    break;
-                case 6:
-                    $deck->cutAt($random->getInt(0, $available));
-                    break;
-                case 7:
-                    $deck->shuffle($shuffle);
-                    break;
-                case 8:
-                    $before = $deck->snapshot();
-                    $deck = Deck::restore($before);
-                    self::assertSame($before, $deck->snapshot());
-                    break;
-                case 9:
-                    $deck->restoreInitial();
-                    break;
+            if ($action === 8) {
+                $before = $deck->snapshot();
+                $deck = Deck::restore($before);
+                self::assertSame($before, $deck->snapshot());
+            } elseif ($action === 9) {
+                $deck->restoreInitial();
+            } else {
+                $this->moveDeckCards($deck, $random, $shuffle, $action);
             }
 
             $state = $deck->snapshot();
@@ -88,36 +55,7 @@ final class OperationSequenceTest extends TestCase
         self::assertDealPartition($deal);
 
         for ($step = 0; $step < 90; ++$step) {
-            $action = $step < 5 ? $step : $random->getInt(0, 4);
-            $seat = $random->getInt(0, 2);
-            switch ($action) {
-                case 0:
-                    $maximum = min(3, intdiv($deal->remaining(), 3));
-                    if ($maximum > 0) {
-                        $count = $random->getInt(1, $maximum);
-                        $deal->dealRound($count);
-                        $restored->dealRound($count);
-                    }
-                    break;
-                case 1:
-                    $count = $random->getInt(0, min(3, $deal->remaining()));
-                    $deal->reserve($count);
-                    $restored->reserve($count);
-                    break;
-                case 2:
-                    $deal->takeTalon($seat);
-                    $restored->takeTalon($seat);
-                    break;
-                case 3:
-                    $count = $random->getInt(0, min(2, count($deal->hand($seat))));
-                    $deal->discard($seat, ...array_slice($deal->hand($seat), 0, $count));
-                    $restored->discard($seat, ...array_slice($restored->hand($seat), 0, $count));
-                    break;
-                case 4:
-                    $restored = Deal::restore($restored->snapshot());
-                    break;
-            }
-
+            $restored = $this->playDealStep($deal, $restored, $random, $step);
             self::assertDealPartition($deal);
             self::assertDealPartition($restored);
             self::assertSame($deal->snapshot(), $restored->snapshot());
@@ -135,6 +73,79 @@ final class OperationSequenceTest extends TestCase
         self::assertDealPartition($deal);
         self::assertSame($deal->snapshot(), $restored->snapshot());
         self::assertSame(0, $deal->remaining());
+    }
+
+    private function moveDeckCards(Deck $deck, Randomizer $random, UniformShuffle $shuffle, int $action): void
+    {
+        $available = $deck->remaining();
+        $issued = array_values($deck->inPlay());
+        switch ($action) {
+            case 0:
+                $deck->drawMany($random->getInt(0, min(4, $available)));
+                break;
+            case 1:
+                if ($available > 0) {
+                    $deck->pullAt($random->getInt(0, $available - 1));
+                }
+                break;
+            case 2:
+                if ($issued !== []) {
+                    $deck->push($issued[$random->getInt(0, count($issued) - 1)]);
+                }
+                break;
+            case 3:
+                if ($issued !== []) {
+                    $deck->discard($issued[$random->getInt(0, count($issued) - 1)]);
+                }
+                break;
+            case 4:
+                $deck->burn($random->getInt(0, min(3, $available)));
+                break;
+            case 5:
+                $deck->recycleDiscards();
+                break;
+            case 6:
+                $deck->cutAt($random->getInt(0, $available));
+                break;
+            case 7:
+                $deck->shuffle($shuffle);
+                break;
+        }
+    }
+
+    private function playDealStep(Deal $deal, Deal $restored, Randomizer $random, int $step): Deal
+    {
+        $action = $step < 5 ? $step : $random->getInt(0, 4);
+        $seat = $random->getInt(0, 2);
+        switch ($action) {
+            case 0:
+                $maximum = min(3, intdiv($deal->remaining(), 3));
+                if ($maximum > 0) {
+                    $count = $random->getInt(1, $maximum);
+                    $deal->dealRound($count);
+                    $restored->dealRound($count);
+                }
+                break;
+            case 1:
+                $count = $random->getInt(0, min(3, $deal->remaining()));
+                $deal->reserve($count);
+                $restored->reserve($count);
+                break;
+            case 2:
+                $deal->takeTalon($seat);
+                $restored->takeTalon($seat);
+                break;
+            case 3:
+                $count = $random->getInt(0, min(2, count($deal->hand($seat))));
+                $deal->discard($seat, ...array_slice($deal->hand($seat), 0, $count));
+                $restored->discard($seat, ...array_slice($restored->hand($seat), 0, $count));
+                break;
+            case 4:
+                $restored = Deal::restore($restored->snapshot());
+                break;
+        }
+
+        return $restored;
     }
 
     private static function assertDeckPartition(array $state): void

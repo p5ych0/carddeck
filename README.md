@@ -281,7 +281,9 @@ These commands require Bash, Docker Compose, access to the Docker daemon and net
 
 The default image is `p5ych0/php-cli:8.5.11-zts-alpine-20260930`; `PHP_IMAGE` can select another compatible image. The coverage script builds a separate image with PCOV 1.0.12. On a compatible local PHP installation, `composer install` followed by `composer check` runs the same PHP checks.
 
-The suite covers custom and repeated card sets, per-deal strategies, mid-game additions, atomic transfers, stable identities, cross-deck invariants, shuffle permutations, snapshot validation, deterministic continuation, separate-process persistence and concurrent updates. Checks also include PHP syntax, explicit types, imports, strict comparisons, a 300-line PHP file limit, rule-checker regression fixtures and independent Composer consumer examples.
+The suite covers custom and repeated card sets, per-deal strategies, mid-game additions, atomic transfers, stable identities, cross-deck invariants, shuffle permutations, snapshot validation, deterministic continuation, separate-process persistence and concurrent updates. Checks also include PHP syntax, explicit types, imports, strict comparisons, rule-checker regression fixtures and independent Composer consumer examples.
+
+In source files, tests, examples and scripts, the checker limits PHP files to 300 lines and each function, method, closure or arrow function to 40 lines, counting both the declaration and the final line.
 
 Recorded verification on 2026-12-17, with PHP 8.5.11, Ds 2.0.0 and PHPUnit 13.5.4:
 
